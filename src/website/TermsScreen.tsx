@@ -266,7 +266,7 @@ class TermsScreen extends Component {
                     </p>
 
                     <p className={s.p}>Effective date: July 1, 2021</p>
-                    <p className={s.p}>Updated: December 1, 2023</p>
+                    <p className={s.p}>Updated: December 1, 2024</p>
                 </div>
             </div>
         );
