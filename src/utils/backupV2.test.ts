@@ -55,8 +55,13 @@ describe('backup format v2 for Vault secrets', () => {
         const divisible = v2.find((v) => (v as any).cipher_length_divisible_by_16);
         expect(divisible).toBeDefined();
         expect(backup.classify(divisible!.stored, t)).toBe('v2');
-        // Without a known target no item is v2: the app writes v2 only once the account has a target.
+        // With the key rows read and no v2 row among them (target null) no item is v2: everything is v1.
         v2.forEach((v) => expect(backup.classify(v.stored, null)).toBe('v1'));
+        // With the salt not known yet (target undefined) a v2-looking value is not opened at all.
+        v2.forEach((v) => expect(backup.classify(v.stored, undefined)).toBe('unknown'));
+        v1.forEach((v) =>
+            expect(backup.classify(v.stored, undefined)).toBe(v.name.includes('lookalike') ? 'unknown' : 'v1'),
+        );
         // A v1 value, and a v1 value whose IV happens to start with the v2 bytes: v1 by its per-item salt.
         v1.forEach((v) => expect(backup.classify(v.stored, t)).toBe('v1'));
         const lookalike = v1.find((v) => v.name.includes('lookalike'))!;

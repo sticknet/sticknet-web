@@ -3,9 +3,10 @@
  * from it. Learned at login from the account's key rows (`fetch-key-bundle`, which exists for the app's password
  * change and answers under the same lockout as the login), or lazily on the first Vault item after a page reload.
  *
- * Kept in memory only: `globalData.backupTarget` is the target (`null` once checked and found absent, the account
- * not yet upgraded by the app; `undefined` when not yet checked), the kek lives in `backupV2`'s cache. Both go at
- * logout (`forgetBackupTarget`).
+ * Kept in memory only. `globalData.backupTarget` is the target, `null` once the key rows were read and hold no v2
+ * row (the account not yet upgraded by the app), `undefined` while unknown; the kek lives in `backupV2`'s cache.
+ * Both go at logout (`forgetBackupTarget`). While the target is unknown a value that looks like v2 is not opened at
+ * all, so that nothing v2 is ever run through the unauthenticated v1 path.
  */
 import storage from 'redux-persist/lib/storage';
 import axios from '../actions/myaxios';
@@ -17,9 +18,21 @@ import {BackupTarget, backupTargetOf, clearBackupKeys, setMasterDeriver, unlock}
 
 /** How long an answer of "not upgraded" stands before the key rows are asked again. */
 export const RECHECK_MS = 10 * 60 * 1000;
+/**
+ * How long a failed lookup (a request that did not get through, or rows that could not be read) stands before it
+ * is tried again: every Vault item asks, so without this a list of notes would be a storm of requests.
+ */
+export const RETRY_MS = 30 * 1000;
+/**
+ * How long a lookup the server refused as a wrong password stands. The stored password is then not the account's
+ * (changed on the phone); asking again would only count against the account's attempt limit. The user logs in again.
+ */
+export const UNVERIFIED_MS = RECHECK_MS;
 
 let checkedAt = 0;
+let holdUntil = 0;
 let inFlight: Promise<BackupTarget | null> | null = null;
+let session = 0;
 let workerInstalled = false;
 
 function installWorker() {
@@ -41,15 +54,42 @@ export async function accountIdForBackup(): Promise<string | null> {
     return storage.getItem('@userId');
 }
 
+type Lookup = {kind: 'target'; target: BackupTarget | null} | {kind: 'unverified'} | {kind: 'unreadable'};
+
 /**
  * Asks the server for the account's key rows under the password hash and takes the backup target from them.
- * Requires `verified`; a blocked or failed check, or rows that disagree, leave the target unknown (`undefined`), so
- * nothing v2 is read or written this session and the question is asked again next time.
+ * `unverified` when the server refused the password or blocked the account, `unreadable` when the rows cannot be
+ * read (a malformed row, v2 rows that disagree). A request that does not get through throws.
  */
-async function fetchBackupTarget(passwordHash: string, token: string): Promise<BackupTarget | null | undefined> {
+async function fetchBackupTarget(passwordHash: string, token: string): Promise<Lookup> {
     const {data} = await axios.post(`${API}/api/fetch-key-bundle/`, {passwordHash}, {headers: {Authorization: token}});
-    if (!data || data.verified !== true || !data.bundle) return undefined;
-    return backupTargetOf(data.bundle);
+    if (!data || data.verified !== true || !data.bundle) return {kind: 'unverified'};
+    try {
+        return {kind: 'target', target: backupTargetOf(data.bundle)};
+    } catch (error) {
+        console.warn('backup v2: the key rows could not be read', error);
+        return {kind: 'unreadable'};
+    }
+}
+
+/** Records a lookup's outcome for this session; `mySession` guards against a lookup that outlives a logout. */
+function record(mySession: number, lookup: Lookup | 'failed'): BackupTarget | null {
+    if (mySession !== session) return null;
+    const now = Date.now();
+    if (lookup === 'failed' || lookup.kind === 'unreadable') {
+        globalData.backupTarget = undefined;
+        holdUntil = now + RETRY_MS;
+        return null;
+    }
+    if (lookup.kind === 'unverified') {
+        globalData.backupTarget = undefined;
+        holdUntil = now + UNVERIFIED_MS;
+        return null;
+    }
+    globalData.backupTarget = lookup.target;
+    checkedAt = now;
+    holdUntil = 0;
+    return lookup.target;
 }
 
 /**
@@ -63,9 +103,15 @@ export async function learnBackupTarget(
     accountId: string | null | undefined,
 ): Promise<void> {
     installWorker();
-    const target = await fetchBackupTarget(passwordHash, token);
-    globalData.backupTarget = target;
-    checkedAt = Date.now();
+    const mySession = session;
+    let lookup: Lookup | 'failed';
+    try {
+        lookup = await fetchBackupTarget(passwordHash, token);
+    } catch (error) {
+        lookup = 'failed';
+        console.warn('backup v2: backup target not learned', error);
+    }
+    const target = record(mySession, lookup);
     if (target && accountId) {
         unlock(accountId, password, target).catch((error) => console.warn('backup v2: key derivation failed', error));
     }
@@ -73,35 +119,34 @@ export async function learnBackupTarget(
 
 /**
  * The target for this session: what login learned, or, after a page reload, what the key rows say for the stored
- * password. `null` when the account is on v1 (asked again after `RECHECK_MS`), `null` as well when it cannot be
- * learned now (no stored password or token, a failed request), in which case nothing is cached and the next call
- * asks again.
+ * password. Null when the account is on v1 (asked again after `RECHECK_MS`). Undefined when it is not known: no
+ * stored password or token, a lookup that failed within `RETRY_MS`, or one the server refused within
+ * `UNVERIFIED_MS`. Callers must not open a v2-looking value while it is undefined.
  */
-export async function backupTarget(): Promise<BackupTarget | null> {
+export async function backupTarget(): Promise<BackupTarget | null | undefined> {
     installWorker();
     const known = globalData.backupTarget;
     if (known) return known;
     if (known === null && Date.now() - checkedAt < RECHECK_MS) return null;
-    if (inFlight) return inFlight;
+    if (Date.now() < holdUntil) return undefined;
+    if (inFlight) return inFlight.then(() => globalData.backupTarget);
+    const mySession = session;
     inFlight = (async () => {
         try {
             const password = await secureStorage.getItem('#Password');
             const passwordSalt = await storage.getItem('#PasswordSalt');
             const token = await storage.getItem('#AuthToken');
-            if (!password || !passwordSalt || !token) return null;
-            const target = await fetchBackupTarget(await createPasswordHash(password, passwordSalt), token);
-            if (target === undefined) return null;
-            globalData.backupTarget = target;
-            checkedAt = Date.now();
-            return target;
+            if (!password || !passwordSalt || !token) return record(mySession, 'failed');
+            return record(mySession, await fetchBackupTarget(await createPasswordHash(password, passwordSalt), token));
         } catch (error) {
             console.warn('backup v2: backup target not learned', error);
-            return null;
+            return record(mySession, 'failed');
         } finally {
             inFlight = null;
         }
     })();
-    return inFlight;
+    await inFlight;
+    return globalData.backupTarget;
 }
 
 /** The kek for the account and target, derived once per session. */
@@ -110,10 +155,12 @@ export function backupKek(password: string, target: BackupTarget, accountId: str
     return unlock(accountId, password, target);
 }
 
-/** At logout and on an account switch: the target and every derived key are dropped. */
+/** At logout and on an account switch: the target and every derived key are dropped; a lookup in flight is ignored. */
 export function forgetBackupTarget() {
+    session += 1;
     globalData.backupTarget = undefined;
     checkedAt = 0;
+    holdUntil = 0;
     inFlight = null;
     clearBackupKeys();
 }

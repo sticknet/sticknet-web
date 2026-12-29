@@ -66,16 +66,18 @@ export function splitStored(stored: string): {cipher: string; salt: string} | nu
     };
 }
 
-export type Format = 'v2' | 'v1' | 'invalid';
+export type Format = 'v2' | 'v1' | 'invalid' | 'unknown';
 
 /**
  * What a stored Vault value is. `v2` when the decoded cipher starts with the version byte and a known set, is long
- * enough to hold a nonce and a tag, and the salt is the account's backup salt (`target`; with no target known, no
- * v2 item can exist, since the app writes v2 only once it has upgraded the account, which is what creates the
- * target). `invalid` when the salt is not 32 bytes of base64 or the cipher is not base64. Else `v1`, including a v1
- * cipher that happens to start with the v2 bytes: its per-item salt tells it apart.
+ * enough to hold a nonce and a tag, and the salt is the account's backup salt (`target`). `v1` otherwise, including
+ * a v1 cipher that happens to start with the v2 bytes: its per-item salt tells it apart. With `target` null, the key
+ * rows were read and the account has not been upgraded, so no v2 item can exist and everything is v1. With `target`
+ * undefined the salt is not known yet: a value that looks like v2 is `unknown` and must not be opened, so that a v2
+ * item is never run through the unauthenticated v1 path. `invalid` when the salt is not 32 bytes of base64 or the
+ * cipher is not base64.
  */
-export function classify(stored: string, target: BackupTarget | null): Format {
+export function classify(stored: string, target: BackupTarget | null | undefined): Format {
     const parts = splitStored(stored);
     if (!parts) return 'invalid';
     const salt = decode(parts.salt);
@@ -84,6 +86,7 @@ export function classify(stored: string, target: BackupTarget | null): Format {
     const looksV2 =
         cipher.length >= 2 + NONCE_LENGTH + TAG_LENGTH && cipher[0] === VERSION_2 && isKnownParameterSet(cipher[1]);
     if (looksV2 && target && parts.salt === target.salt) return 'v2';
+    if (looksV2 && target === undefined) return 'unknown';
     return 'v1';
 }
 

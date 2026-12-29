@@ -220,8 +220,9 @@ async function sealVaultSecret(text: string): Promise<string | null> {
 
 /**
  * Opens a stored Vault secret, v2 or v1, deciding by the header and the salt (`classify`). A v2 item that does not
- * authenticate throws `VaultItemError` and is never retried as v1; a v1 item that does not decrypt returns null, as
- * before. Null for a value that is not a stored cipher at all.
+ * authenticate throws `VaultItemError` and is never retried as v1, and so does a v2-looking item while the account's
+ * salt is not known; a v1 item that does not decrypt returns null, as before. Null for a value that is not a stored
+ * cipher at all.
  */
 async function openVaultSecret(stored: string): Promise<string | null> {
     const password = await secureStorage.getItem('#Password');
@@ -229,6 +230,7 @@ async function openVaultSecret(stored: string): Promise<string | null> {
     const target = await backupTarget();
     const format = classify(stored, target);
     if (format === 'invalid') return null;
+    if (format === 'unknown') throw new VaultItemError("the account's backup salt is not known yet");
     if (format === 'v2' && target) {
         const accountId = await accountIdForBackup();
         if (!accountId) throw new VaultItemError('no account id for the item');

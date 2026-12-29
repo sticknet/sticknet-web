@@ -6,6 +6,8 @@ import {argon2Parameters} from './backupV2';
 let worker = null;
 let nextId = 1;
 const pending = new Map();
+/** A derivation that has not answered by then is given up, and the caller derives on the main thread. */
+const TIMEOUT_MS = 120 * 1000;
 
 function getWorker() {
     if (!worker) {
@@ -33,7 +35,20 @@ export default function deriveMasterInWorker(password, salt, set) {
     const params = argon2Parameters(set);
     return new Promise((resolve, reject) => {
         const id = nextId++;
-        pending.set(id, {resolve, reject});
+        const timer = setTimeout(() => {
+            if (!pending.delete(id)) return;
+            reject(new Error('argon2 worker timed out'));
+        }, TIMEOUT_MS);
+        pending.set(id, {
+            resolve: (master) => {
+                clearTimeout(timer);
+                resolve(master);
+            },
+            reject: (error) => {
+                clearTimeout(timer);
+                reject(error);
+            },
+        });
         getWorker().postMessage({
             id,
             password,
