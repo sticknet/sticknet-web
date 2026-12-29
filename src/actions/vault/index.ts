@@ -234,7 +234,15 @@ export function fetchVaultNotes(currentUrl: string, firstFetch: boolean, callbac
         const response = await axios.get(currentUrl, config);
         const notes = response.data.results;
         for (let i = 0; i < notes.length; i++) {
-            notes[i].text = await decryptTextVault(notes[i].cipher);
+            try {
+                notes[i].text = await decryptTextVault(notes[i].cipher);
+                notes[i].unreadable = notes[i].text === null;
+            } catch (error) {
+                // A note in backup format v2 that does not authenticate: shown as unreadable, never overwritten.
+                console.warn('fetchVaultNotes: a note does not authenticate', error);
+                notes[i].text = null;
+                notes[i].unreadable = true;
+            }
         }
         dispatch({type: vault.FETCH_VAULT_NOTES, payload: {notes, firstFetch}});
         dispatch({type: url.NEXT_VAULT_NOTES_URL, payload: response.data.next});

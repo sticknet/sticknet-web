@@ -39,4 +39,6 @@ export type TVaultNote = {
     cipher: string;
     text: string;
     timestamp: string;
+    /** The note could not be decrypted on this device (a v2 note that does not authenticate, or an unreadable v1 one). */
+    unreadable?: boolean;
 };

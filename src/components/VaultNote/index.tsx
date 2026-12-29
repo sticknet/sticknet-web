@@ -40,7 +40,9 @@ const VaultNote: React.FC<VaultNoteProps> = (props) => {
             }}>
             <div>
                 <p className={s.text} id={note.id.toString()}>
-                    {note.text?.split('\n').slice(0, 3).join('\n')}
+                    {note.unreadable
+                        ? 'This note could not be decrypted on this device. Log out and log in again to retry.'
+                        : note.text?.split('\n').slice(0, 3).join('\n')}
                 </p>
                 <p className={s.date}>{`${formatDate(note.timestamp)}, ${formatAMPM(note.timestamp)}`}</p>
             </div>

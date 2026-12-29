@@ -1,0 +1,128 @@
+{
+ "document": "Worked examples of Vault secrets in backup format v2 (stick-protocol server/KEY_BACKUP.md, integrator data: aad stick-data-v2|<user id>|vault) and v1, computed with argon2-cffi and cryptography from the specification; fixed inputs where the real implementation draws random bytes.",
+ "vectors": [
+  {
+   "name": "v2 set 1, 32-byte plaintext",
+   "format": 2,
+   "password": "correct horse battery staple",
+   "user_id": "5a71cdda-77d0-40ab-b232-289888062562",
+   "backup_salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "parameter_set": 1,
+   "argon2id": {
+    "memory_cost": 65536,
+    "time_cost": 3,
+    "parallelism": 4,
+    "hash_length": 32,
+    "version": 19
+   },
+   "master": "CyIGN7Lx6gQl48Pk6lxcFP2RsPJrVyaDmgTy44f3X3M=",
+   "kek": "nzWUsCLJJe6V31Ui/vvQ5aa6m3x9AMzTHwTSKOnZ3nY=",
+   "aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|vault",
+   "nonce": "BwcHBwcHBwcHBwcH",
+   "plaintext": "Shopping list: eggs, milk, bread",
+   "cipher": "AgEHBwcHBwcHBwcHBwctj8vEiF7vlS6Db1pM3uSgHtQGTqahj3P94Ce6++KDyMwU+KDK/RTHYPTg0y4pyrw=",
+   "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "stored": "AgEHBwcHBwcHBwcHBwctj8vEiF7vlS6Db1pM3uSgHtQGTqahj3P94Ce6++KDyMwU+KDK/RTHYPTg0y4pyrw=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "cipher_length_divisible_by_16": false,
+   "tampered": {
+    "bit_flipped_cipher": "AgEHBwcHBwcHBwcHBwctj8vEiF7vlS6Db1pM3uSgHtQGTqahj3P94Ce6++KDyMwU+KDK/RTHYPTg0y4pyr0=",
+    "other_user_aad": "stick-data-v2|00000000-0000-4000-8000-000000000000|vault",
+    "other_purpose_aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|notes"
+   }
+  },
+  {
+   "name": "v2 set 2, 18-byte plaintext",
+   "format": 2,
+   "password": "correct horse battery staple",
+   "user_id": "5a71cdda-77d0-40ab-b232-289888062562",
+   "backup_salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "parameter_set": 2,
+   "argon2id": {
+    "memory_cost": 32768,
+    "time_cost": 4,
+    "parallelism": 4,
+    "hash_length": 32,
+    "version": 19
+   },
+   "master": "ObZfPI4TR38GHWnegjEt0U8PQw6Gp1Txv5sYgodElJ4=",
+   "kek": "WUkJSc6wTH4PiZ21Un6qltTWaBgvut4IHCWOK6CP6Vo=",
+   "aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|vault",
+   "nonce": "CQkJCQkJCQkJCQkJ",
+   "plaintext": "xxxxxxxxxxxxxxxxxx",
+   "cipher": "AgIJCQkJCQkJCQkJCQkegTGX9xOQ5GSuom8wt7s7raB9eV6HGD0myaMPTCYBQ4/L",
+   "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "stored": "AgIJCQkJCQkJCQkJCQkegTGX9xOQ5GSuom8wt7s7raB9eV6HGD0myaMPTCYBQ4/LAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "cipher_length_divisible_by_16": true,
+   "tampered": {
+    "bit_flipped_cipher": "AgIJCQkJCQkJCQkJCQkegTGX9xOQ5GSuom8wt7s7raB9eV6HGD0myaMPTCYBQ4/K",
+    "other_user_aad": "stick-data-v2|00000000-0000-4000-8000-000000000000|vault",
+    "other_purpose_aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|notes"
+   }
+  },
+  {
+   "name": "v2 set 1, 132-byte plaintext",
+   "format": 2,
+   "password": "correct horse battery staple",
+   "user_id": "5a71cdda-77d0-40ab-b232-289888062562",
+   "backup_salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "parameter_set": 1,
+   "argon2id": {
+    "memory_cost": 65536,
+    "time_cost": 3,
+    "parallelism": 4,
+    "hash_length": 32,
+    "version": 19
+   },
+   "master": "CyIGN7Lx6gQl48Pk6lxcFP2RsPJrVyaDmgTy44f3X3M=",
+   "kek": "nzWUsCLJJe6V31Ui/vvQ5aa6m3x9AMzTHwTSKOnZ3nY=",
+   "aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|vault",
+   "nonce": "CwsLCwsLCwsLCwsL",
+   "plaintext": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "cipher": "AgELCwsLCwsLCwsLCws+MXFCIXIIV9o1cfd9qd93XLwy7k0TLY6AyE969tYOAJlTSOiS/9eCoMDaiQ9XJHZPdDlobO+OLeXVvTvbS7w1EhAvGdW7Tns6u7bPdnqmHBztx2VtwLtBO86Sie/G9sOKF2ZS3Bjc1b5vrmjdYYv83eX8wTSvShqS6MktJPzy/PxdFgUEkQGuQ+CJiRfIytR5jFq0",
+   "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "stored": "AgELCwsLCwsLCwsLCws+MXFCIXIIV9o1cfd9qd93XLwy7k0TLY6AyE969tYOAJlTSOiS/9eCoMDaiQ9XJHZPdDlobO+OLeXVvTvbS7w1EhAvGdW7Tns6u7bPdnqmHBztx2VtwLtBO86Sie/G9sOKF2ZS3Bjc1b5vrmjdYYv83eX8wTSvShqS6MktJPzy/PxdFgUEkQGuQ+CJiRfIytR5jFq0AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+   "cipher_length_divisible_by_16": false,
+   "tampered": {
+    "bit_flipped_cipher": "AgELCwsLCwsLCwsLCws+MXFCIXIIV9o1cfd9qd93XLwy7k0TLY6AyE969tYOAJlTSOiS/9eCoMDaiQ9XJHZPdDlobO+OLeXVvTvbS7w1EhAvGdW7Tns6u7bPdnqmHBztx2VtwLtBO86Sie/G9sOKF2ZS3Bjc1b5vrmjdYYv83eX8wTSvShqS6MktJPzy/PxdFgUEkQGuQ+CJiRfIytR5jFq1",
+    "other_user_aad": "stick-data-v2|00000000-0000-4000-8000-000000000000|vault",
+    "other_purpose_aad": "stick-data-v2|5a71cdda-77d0-40ab-b232-289888062562|notes"
+   }
+  },
+  {
+   "name": "v1",
+   "format": 1,
+   "password": "correct horse battery staple",
+   "argon2id": {
+    "memory_cost": 4096,
+    "time_cost": 3,
+    "parallelism": 2,
+    "hash_length": 32,
+    "version": 19
+   },
+   "key": "iTYcfHh6B1HwSo/ayBjgHJdgMS7xgfn+ilRhIsJcDIA=",
+   "iv": "MzMzMzMzMzMzMzMzMzMzMw==",
+   "plaintext": "old note",
+   "cipher": "MzMzMzMzMzMzMzMzMzMzMyoUy2Q12BhcfcNS7ePpKzU=",
+   "salt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=",
+   "stored": "MzMzMzMzMzMzMzMzMzMzMyoUy2Q12BhcfcNS7ePpKzU=qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo="
+  },
+  {
+   "name": "v1 lookalike: IV starts with the v2 bytes",
+   "format": 1,
+   "password": "correct horse battery staple",
+   "argon2id": {
+    "memory_cost": 4096,
+    "time_cost": 3,
+    "parallelism": 2,
+    "hash_length": 32,
+    "version": 19
+   },
+   "key": "iTYcfHh6B1HwSo/ayBjgHJdgMS7xgfn+ilRhIsJcDIA=",
+   "iv": "AgFERERERERERERERERERA==",
+   "plaintext": "looks like v2",
+   "cipher": "AgFERERERERERERERERERD6fRK+wObP/y76i6qiqg8U=",
+   "salt": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo=",
+   "stored": "AgFERERERERERERERERERD6fRK+wObP/y76i6qiqg8U=qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo="
+  }
+ ]
+}

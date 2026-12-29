@@ -35,6 +35,14 @@ const axiosMock = () => {
         user: {id: 'userX', email: 'test@test.com', groups: [{id: 'groupX'}]},
         webKey: 'webKey',
     });
+    mock.onPost(`${mockURL}/api/fetch-key-bundle/`).reply(200, {
+        verified: true,
+        bundle: {
+            identityKeys: [{id: 1, public: 'pub', cipher: 'AAAAAAAA', salt: 'AAAA'.repeat(11)}],
+            signedPreKeys: [],
+            preKeys: [],
+        },
+    });
     mock.onPost(`${mockURL}/api/upload-pkb/`).reply(200, {
         partyId: 'partyIdX',
         selfPartyId: 'selfPartyIdX',
