@@ -2,6 +2,7 @@ import React, {useEffect, useState, FC} from 'react';
 import {connect, ConnectedProps} from 'react-redux';
 import s from './style.css';
 import CircleProgress from '../CircleProgress';
+import {FAILED_DOWNLOAD} from '../../reducers/download';
 import {app} from '../../actions';
 import {IApplicationState, TFile} from '../../types';
 
@@ -78,7 +79,11 @@ const ImageFile: FC<Props> = (props) => {
                     onContextMenu={props.handleContextMenu}
                 />
             ) : null}
-            {props.downloadProgress ? (
+            {props.downloadProgress === FAILED_DOWNLOAD ? (
+                <div className={s.progressContainer}>
+                    <p className={s.processing}>COULD NOT DECRYPT</p>
+                </div>
+            ) : props.downloadProgress ? (
                 <div className={s.progressContainer}>
                     {props.heicProcessing ? (
                         <p className={s.processing}>PROCESSING...</p>

@@ -69,13 +69,14 @@ export function splitStored(stored: string): {cipher: string; salt: string} | nu
 export type Format = 'v2' | 'v1' | 'invalid' | 'unknown';
 
 /**
- * What a stored Vault value is. `v2` when the decoded cipher starts with the version byte and a known set, is long
- * enough to hold a nonce and a tag, and the salt is the account's backup salt (`target`). `v1` otherwise, including
- * a v1 cipher that happens to start with the v2 bytes: its per-item salt tells it apart. With `target` null, the key
- * rows were read and the account has not been upgraded, so no v2 item can exist and everything is v1. With `target`
- * undefined the salt is not known yet: a value that looks like v2 is `unknown` and must not be opened, so that a v2
- * item is never run through the unauthenticated v1 path. `invalid` when the salt is not 32 bytes of base64 or the
- * cipher is not base64.
+ * What a stored Vault value is. A value whose decoded cipher starts with the version byte and a known set and is
+ * long enough to hold a nonce and a tag has a v2 header, and is never treated as v1: it is `v2` when its salt is
+ * the account's backup salt and its set byte is the account's set (`target`, learned from the account's key rows),
+ * and `unknown` otherwise, which the caller refuses to open. So a v2 item is never run through the unauthenticated
+ * v1 path, whatever the server says about the account (an omitted key row, an altered salt, a flipped set byte
+ * all end in `unknown`, never in CBC). The price is a v1 item whose random IV happens to start with the v2 bytes,
+ * one in 32768: unreadable on the web, readable on the app. Everything without a v2 header is `v1`. `invalid`
+ * when the salt is not 32 bytes of base64 or the cipher is not base64.
  */
 export function classify(stored: string, target: BackupTarget | null | undefined): Format {
     const parts = splitStored(stored);
@@ -85,9 +86,9 @@ export function classify(stored: string, target: BackupTarget | null | undefined
     if (!salt || salt.length !== SALT_LENGTH || !cipher) return 'invalid';
     const looksV2 =
         cipher.length >= 2 + NONCE_LENGTH + TAG_LENGTH && cipher[0] === VERSION_2 && isKnownParameterSet(cipher[1]);
-    if (looksV2 && target && parts.salt === target.salt) return 'v2';
-    if (looksV2 && target === undefined) return 'unknown';
-    return 'v1';
+    if (!looksV2) return 'v1';
+    if (target && parts.salt === target.salt && cipher[1] === target.set) return 'v2';
+    return 'unknown';
 }
 
 /** The associated data of a Vault item: the account and the purpose, what the mobile library binds. */
@@ -177,11 +178,21 @@ export class VaultItemError extends Error {
     }
 }
 
-/** Opens a v2 cipher (decoded bytes) under the kek. Throws `VaultItemError` on any failure; never falls back to v1. */
-export async function openV2(kek: CryptoKey, cipher: Uint8Array, aad: Uint8Array): Promise<Uint8Array> {
+/**
+ * Opens a v2 cipher (decoded bytes) under the kek. Throws `VaultItemError` on any failure; never falls back to v1.
+ * The set byte is not under the tag, so with `set` the caller says which set the kek was derived with and a cipher
+ * naming another is refused, as the app refuses it (the app derives from the cipher's byte).
+ */
+export async function openV2(
+    kek: CryptoKey,
+    cipher: Uint8Array,
+    aad: Uint8Array,
+    set?: ParameterSet,
+): Promise<Uint8Array> {
     if (cipher.length < 2 + NONCE_LENGTH + TAG_LENGTH || cipher[0] !== VERSION_2 || !isKnownParameterSet(cipher[1])) {
         throw new VaultItemError('not a v2 cipher');
     }
+    if (set !== undefined && cipher[1] !== set) throw new VaultItemError('the cipher names another parameter set');
     const nonce = cipher.subarray(2, 2 + NONCE_LENGTH);
     const sealed = cipher.subarray(2 + NONCE_LENGTH);
     try {
@@ -221,12 +232,18 @@ export async function sealV2(
     return out;
 }
 
-/** Opens a stored v2 Vault value (`cipher + salt`) to text. */
-export async function openVaultText(kek: CryptoKey, stored: string, accountId: string): Promise<string> {
+/** Opens a stored v2 Vault value (`cipher + salt`) to text: only one `classify` calls `v2` for the target. */
+export async function openVaultText(
+    kek: CryptoKey,
+    stored: string,
+    accountId: string,
+    target: BackupTarget,
+): Promise<string> {
+    if (classify(stored, target) !== 'v2') throw new VaultItemError('not a v2 item of this account');
     const parts = splitStored(stored);
     const cipher = parts && decode(parts.cipher);
     if (!cipher) throw new VaultItemError('not a stored cipher');
-    return new TextDecoder('utf-8').decode(await openV2(kek, cipher, dataAad(accountId)));
+    return new TextDecoder('utf-8').decode(await openV2(kek, cipher, dataAad(accountId), target.set));
 }
 
 /** Seals text as a stored v2 Vault value (`cipher + salt`) under the account's target. */

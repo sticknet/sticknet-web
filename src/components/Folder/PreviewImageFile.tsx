@@ -1,6 +1,7 @@
 import React, {useEffect, useState, FC} from 'react';
 import {connect, ConnectedProps} from 'react-redux';
 import {PiImageThin} from 'react-icons/pi';
+import {FAILED_DOWNLOAD} from '../../reducers/download';
 import {app} from '../../actions';
 import s from './style.css';
 import {IApplicationState, TFile} from '../../types';
@@ -24,6 +25,10 @@ const PreviewImageFile: FC<Props> = ({file, uri, downloading, cacheVaultFile}) =
         cacheVaultFile({file, isPreview: true});
     };
 
+    if (downloading === FAILED_DOWNLOAD)
+        return (
+            <PiImageThin size={80} className={s.placeholder} title='This file could not be decrypted on this device' />
+        );
     return uri && !downloading ? (
         <img src={uri} className={s.imageFile} onError={handleError} />
     ) : (

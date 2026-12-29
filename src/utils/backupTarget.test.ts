@@ -7,7 +7,14 @@ import axios from '../actions/myaxios';
 import {globalData} from '../actions/globalVariables';
 import secureStorage from './secureStorage';
 import * as backupV2 from './backupV2';
-import {backupTarget, forgetBackupTarget, learnBackupTarget, RETRY_MS} from './backupTarget';
+import {
+    backupTarget,
+    forgetBackupTarget,
+    learnBackupTarget,
+    noteV2Seen,
+    RETRY_MS,
+    v2SeenThisSession,
+} from './backupTarget';
 
 jest.mock('../actions/myaxios', () => ({__esModule: true, default: {post: jest.fn()}}));
 jest.mock('./secureStorage', () => ({__esModule: true, default: {getItem: jest.fn(), setItem: jest.fn()}}));
@@ -90,6 +97,39 @@ describe('the backup target for the session', () => {
         getSecure.mockResolvedValue(null);
         expect(await backupTarget()).toBeUndefined();
         expect(post).not.toHaveBeenCalled();
+    });
+
+    test('a Vault item asked for during the login lookup shares it, and a failure never replaces a known target', async () => {
+        let resolve: (value: any) => void = () => {};
+        post.mockReturnValueOnce(
+            new Promise((r) => {
+                resolve = r;
+            }),
+        );
+        const learning = learnBackupTarget('login-hash', 'Token t', 'password', 'user-1');
+        const lazy = backupTarget();
+        resolve({data: {verified: true, bundle: {v2: true}}});
+        await learning;
+        expect(await lazy).toEqual({salt: SALT, set: 1});
+        expect(post).toHaveBeenCalledTimes(1);
+        // A later failed lookup (a second login call racing, say) holds further lookups but keeps the target.
+        post.mockRejectedValueOnce(new Error('network'));
+        await learnBackupTarget('login-hash', 'Token t', 'password', 'user-1');
+        expect(globalData.backupTarget).toEqual({salt: SALT, set: 1});
+        expect(await backupTarget()).toEqual({salt: SALT, set: 1});
+    });
+
+    test('a v2 target or item marks the session as v2, and logout clears that', async () => {
+        expect(v2SeenThisSession()).toBe(false);
+        post.mockResolvedValue({data: {verified: true, bundle: {v2: true}}});
+        await backupTarget();
+        expect(v2SeenThisSession()).toBe(true);
+        forgetBackupTarget();
+        expect(v2SeenThisSession()).toBe(false);
+        noteV2Seen();
+        expect(v2SeenThisSession()).toBe(true);
+        forgetBackupTarget();
+        expect(v2SeenThisSession()).toBe(false);
     });
 
     test('logout drops the target and a lookup that outlives it is ignored', async () => {

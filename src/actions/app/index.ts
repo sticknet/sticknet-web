@@ -28,11 +28,17 @@ export function cacheVaultFile({file, isPreview, callback}: TCacheVaultFileParam
                 if (heicUri)
                     await dispatch({type: cache.CACHE_FILE_VAULT, payload: {uriKey: `${uriKey}-heic`, uri: heicUri}});
                 dispatch({type: appTemp.FILE_TEMP_LOADED, payload: uriKey});
+                await dispatch({type: download.DOWNLOADED, payload: {uriKey}});
+                callback?.(uri);
+            } else {
+                // No plaintext: the secret did not decrypt (a backup v2 item that does not authenticate, or a v1 one
+                // under another password). Not a download that succeeded; the cipher is left as it is.
+                await dispatch({type: download.FAILED, payload: {uriKey}});
             }
-            await dispatch({type: download.DOWNLOADED, payload: {uriKey}});
-            if (uri) callback?.(uri);
         } catch (err) {
+            fetchingUri[uriKey] = false;
             console.log('ERROR CACHING FILE', err);
+            await dispatch({type: download.FAILED, payload: {uriKey}});
         }
     };
 }
@@ -41,7 +47,7 @@ export function cacheProfilePicture(profilePicture: TProfilePicture) {
     return async function (dispatch: Dispatch) {
         const {selfUri, selfPresignedUrl, selfCipher} = profilePicture;
         const result = await decryptFileVault(selfUri || selfPresignedUrl, selfCipher, null, 'image', dispatch, true);
-        dispatch({type: app.PROFILE_PICTURE, payload: result!.uri});
+        dispatch({type: app.PROFILE_PICTURE, payload: result ? result.uri : null});
     };
 }
 

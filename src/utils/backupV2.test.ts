@@ -51,24 +51,27 @@ describe('backup format v2 for Vault secrets', () => {
 
     test('a stored value is classified by its header and the account salt, never by its length', () => {
         const t = target(v2[0]);
-        v2.forEach((v) => expect(backup.classify(v.stored, t)).toBe('v2'));
+        v2.forEach((v) => expect(backup.classify(v.stored, target(v))).toBe('v2'));
         const divisible = v2.find((v) => (v as any).cipher_length_divisible_by_16);
         expect(divisible).toBeDefined();
-        expect(backup.classify(divisible!.stored, t)).toBe('v2');
-        // With the key rows read and no v2 row among them (target null) no item is v2: everything is v1.
-        v2.forEach((v) => expect(backup.classify(v.stored, null)).toBe('v1'));
-        // With the salt not known yet (target undefined) a v2-looking value is not opened at all.
+        expect(backup.classify(divisible!.stored, target(divisible!))).toBe('v2');
+        // A value with a v2 header is never v1, whatever the server says about the account: with the key rows
+        // read and no v2 row among them (target null), with the salt not known (undefined), under another salt,
+        // or naming another set, it is unknown and not opened.
+        v2.forEach((v) => expect(backup.classify(v.stored, null)).toBe('unknown'));
         v2.forEach((v) => expect(backup.classify(v.stored, undefined)).toBe('unknown'));
+        const lookalike = v1.find((v) => v.name.includes('lookalike'))!;
+        expect(b64.toByteArray(lookalike.cipher)[0]).toBe(0x02);
+        expect(backup.classify(v2[0].stored.slice(0, -44) + lookalike.salt, t)).toBe('unknown');
+        const otherSet = v2.find((v) => v.parameter_set !== t.set)!;
+        expect(backup.classify(otherSet.stored, t)).toBe('unknown');
+        expect(backup.classify(otherSet.stored, target(otherSet))).toBe('v2');
+        // A v1 value is v1 under any target; the one whose IV happens to start with the v2 bytes is the price of
+        // failing closed: unknown on the web, readable on the app.
+        v1.forEach((v) => expect(backup.classify(v.stored, t)).toBe(v.name.includes('lookalike') ? 'unknown' : 'v1'));
         v1.forEach((v) =>
             expect(backup.classify(v.stored, undefined)).toBe(v.name.includes('lookalike') ? 'unknown' : 'v1'),
         );
-        // A v1 value, and a v1 value whose IV happens to start with the v2 bytes: v1 by its per-item salt.
-        v1.forEach((v) => expect(backup.classify(v.stored, t)).toBe('v1'));
-        const lookalike = v1.find((v) => v.name.includes('lookalike'))!;
-        expect(b64.toByteArray(lookalike.cipher)[0]).toBe(0x02);
-        expect(backup.classify(lookalike.stored, t)).toBe('v1');
-        // A v2 header under another salt is not this account's v2 item.
-        expect(backup.classify(v2[0].stored.slice(0, -44) + lookalike.salt, t)).toBe('v1');
         // Malformed: a salt that is not 32 bytes, a cipher that is not base64, too short.
         expect(backup.classify('abc', t)).toBe('invalid');
         expect(backup.classify(v2[0].stored.slice(0, -44) + 'AAAA'.repeat(11), t)).toBe('invalid');
@@ -79,8 +82,21 @@ describe('backup format v2 for Vault secrets', () => {
         await Promise.all(
             v2.map(async (v) => {
                 const kek = await backup.kekFromMaster(b64.toByteArray(v.master));
-                expect(await backup.openVaultText(kek, v.stored, v.user_id)).toBe(v.plaintext);
+                expect(await backup.openVaultText(kek, v.stored, v.user_id, target(v))).toBe(v.plaintext);
                 const aad = new TextEncoder().encode(v.aad);
+                // The set byte is not under the tag: the app derives from it, so a flipped byte must be refused
+                // here too, with the set the kek was derived for, and openVaultText refuses it by classification.
+                const flippedSet = b64.toByteArray(v.cipher);
+                flippedSet[1] = flippedSet[1] === 1 ? 2 : 1;
+                await expect(backup.openV2(kek, flippedSet, aad, v.parameter_set as 1 | 2)).rejects.toThrow(
+                    backup.VaultItemError,
+                );
+                await expect(
+                    backup.openVaultText(kek, b64.fromByteArray(flippedSet) + v.backup_salt, v.user_id, target(v)),
+                ).rejects.toThrow(backup.VaultItemError);
+                await expect(
+                    backup.openVaultText(kek, v.stored, v.user_id, {salt: v.backup_salt, set: flippedSet[1] as 1 | 2}),
+                ).rejects.toThrow(backup.VaultItemError);
                 await expect(backup.openV2(kek, b64.toByteArray(v.tampered.bit_flipped_cipher), aad)).rejects.toThrow(
                     backup.VaultItemError,
                 );
@@ -118,7 +134,7 @@ describe('backup format v2 for Vault secrets', () => {
         const stored = await backup.sealVaultText(kek, t, 'a new note', v.user_id);
         expect(stored.endsWith(v.backup_salt)).toBe(true);
         expect(backup.classify(stored, t)).toBe('v2');
-        expect(await backup.openVaultText(kek, stored, v.user_id)).toBe('a new note');
+        expect(await backup.openVaultText(kek, stored, v.user_id, t)).toBe('a new note');
         // With the vector's nonce the output is the vector's cipher, byte for byte.
         const sealed = await backup.sealV2(
             kek,
@@ -160,7 +176,7 @@ describe('backup format v2 for Vault secrets', () => {
         const a = backup.unlock(v.user_id, v.password, t);
         const b = backup.unlock(v.user_id, v.password, t);
         expect(a).toBe(b);
-        expect(await backup.openVaultText(await a, v.stored, v.user_id)).toBe(v.plaintext);
+        expect(await backup.openVaultText(await a, v.stored, v.user_id, t)).toBe(v.plaintext);
         expect(calls).toEqual([`${v.password}|32|${v.parameter_set}`]);
         backup.clearBackupKeys();
         await backup.unlock(v.user_id, v.password, t);

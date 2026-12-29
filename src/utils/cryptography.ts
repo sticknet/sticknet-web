@@ -3,7 +3,7 @@ import heic2any from 'heic2any';
 import {download} from '../actions/actionTypes';
 import secureStorage from './secureStorage';
 import {pbDecrypt, pbEncrypt, createPasswordHash} from './pbEncryption';
-import {backupTarget, backupKek, accountIdForBackup} from './backupTarget';
+import {backupTarget, backupKek, accountIdForBackup, noteV2Seen, v2SeenThisSession} from './backupTarget';
 import {classify, openVaultText, sealVaultText, VaultItemError} from './backupV2';
 
 export function fileToArrayBuffer(file: Blob): Promise<ArrayBuffer> {
@@ -201,28 +201,32 @@ async function decryptBlob(
 
 /**
  * Seals a Vault secret: backup format v2 under the account's kek once the app has moved the account to it
- * (`backupTarget`), else v1 as before, so the mobile app always reads what the web writes.
+ * (`backupTarget`). v1 only for an account the key rows show on v1 and that this session has never seen on v2;
+ * while the target is unknown (a lookup that failed or was refused), or once the session has seen a v2 target or
+ * item, nothing is written rather than a v1 item, so a server's answer cannot make the web write the weaker
+ * format for an upgraded account. Null means the caller must not save.
  */
 async function sealVaultSecret(text: string): Promise<string | null> {
     const password = await secureStorage.getItem('#Password');
     if (!password) return null;
     const target = await backupTarget();
+    if (target === undefined) return null;
+    const accountId = await accountIdForBackup();
+    if (!accountId) return null;
     if (target) {
-        const accountId = await accountIdForBackup();
-        if (accountId) {
-            const kek = await backupKek(password, target, accountId);
-            return sealVaultText(kek, target, text, accountId);
-        }
+        const kek = await backupKek(password, target, accountId);
+        return sealVaultText(kek, target, text, accountId);
     }
+    if (v2SeenThisSession()) return null;
     const encrypted = await pbEncrypt(text, password);
     return encrypted.cipher + encrypted.salt;
 }
 
 /**
- * Opens a stored Vault secret, v2 or v1, deciding by the header and the salt (`classify`). A v2 item that does not
- * authenticate throws `VaultItemError` and is never retried as v1, and so does a v2-looking item while the account's
- * salt is not known; a v1 item that does not decrypt returns null, as before. Null for a value that is not a stored
- * cipher at all.
+ * Opens a stored Vault secret, v2 or v1, deciding by the header, the salt and the set (`classify`). A v2 item that
+ * does not authenticate throws `VaultItemError` and is never retried as v1, and so does any value with a v2 header
+ * that is not under the account's known salt and set; a v1 item that does not decrypt returns null, as before. Null
+ * for a value that is not a stored cipher at all.
  */
 async function openVaultSecret(stored: string): Promise<string | null> {
     const password = await secureStorage.getItem('#Password');
@@ -230,12 +234,14 @@ async function openVaultSecret(stored: string): Promise<string | null> {
     const target = await backupTarget();
     const format = classify(stored, target);
     if (format === 'invalid') return null;
-    if (format === 'unknown') throw new VaultItemError("the account's backup salt is not known yet");
+    if (format === 'unknown')
+        throw new VaultItemError("a v2 item that is not under the account's known backup salt and set");
     if (format === 'v2' && target) {
+        noteV2Seen();
         const accountId = await accountIdForBackup();
         if (!accountId) throw new VaultItemError('no account id for the item');
         const kek = await backupKek(password, target, accountId);
-        return openVaultText(kek, stored, accountId);
+        return openVaultText(kek, stored, accountId, target);
     }
     const encryptedSecret = stored.substring(0, stored.length - 44);
     const salt = stored.substring(stored.length - 44);

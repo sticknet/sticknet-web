@@ -33,6 +33,7 @@ let checkedAt = 0;
 let holdUntil = 0;
 let inFlight: Promise<BackupTarget | null> | null = null;
 let session = 0;
+let v2Seen = false;
 let workerInstalled = false;
 
 function installWorker() {
@@ -72,24 +73,36 @@ async function fetchBackupTarget(passwordHash: string, token: string): Promise<L
     }
 }
 
-/** Records a lookup's outcome for this session; `mySession` guards against a lookup that outlives a logout. */
+/**
+ * Records a lookup's outcome for this session. `mySession` guards against a lookup that outlives a logout; a
+ * failure never replaces a target already known (two lookups can overlap at login), it only holds further lookups.
+ */
 function record(mySession: number, lookup: Lookup | 'failed'): BackupTarget | null {
     if (mySession !== session) return null;
     const now = Date.now();
+    const known: BackupTarget | null | undefined = globalData.backupTarget;
     if (lookup === 'failed' || lookup.kind === 'unreadable') {
-        globalData.backupTarget = undefined;
         holdUntil = now + RETRY_MS;
-        return null;
+        return known ?? null;
     }
     if (lookup.kind === 'unverified') {
-        globalData.backupTarget = undefined;
         holdUntil = now + UNVERIFIED_MS;
-        return null;
+        return known ?? null;
     }
     globalData.backupTarget = lookup.target;
     checkedAt = now;
     holdUntil = 0;
+    if (lookup.target) v2Seen = true;
     return lookup.target;
+}
+
+/** Whether this session has seen the account on v2: a target, or a v2 item. After that no v1 is written. */
+export function v2SeenThisSession(): boolean {
+    return v2Seen;
+}
+
+export function noteV2Seen() {
+    v2Seen = true;
 }
 
 /**
@@ -104,14 +117,18 @@ export async function learnBackupTarget(
 ): Promise<void> {
     installWorker();
     const mySession = session;
-    let lookup: Lookup | 'failed';
-    try {
-        lookup = await fetchBackupTarget(passwordHash, token);
-    } catch (error) {
-        lookup = 'failed';
-        console.warn('backup v2: backup target not learned', error);
-    }
-    const target = record(mySession, lookup);
+    const lookup: Promise<BackupTarget | null> = (async () => {
+        try {
+            return record(mySession, await fetchBackupTarget(passwordHash, token));
+        } catch (error) {
+            console.warn('backup v2: backup target not learned', error);
+            return record(mySession, 'failed');
+        }
+    })();
+    // A Vault item asked for before this answers shares it instead of asking again.
+    if (!inFlight) inFlight = lookup;
+    const target = await lookup;
+    if (inFlight === lookup) inFlight = null;
     if (target && accountId) {
         unlock(accountId, password, target).catch((error) => console.warn('backup v2: key derivation failed', error));
     }
@@ -131,7 +148,7 @@ export async function backupTarget(): Promise<BackupTarget | null | undefined> {
     if (Date.now() < holdUntil) return undefined;
     if (inFlight) return inFlight.then(() => globalData.backupTarget);
     const mySession = session;
-    inFlight = (async () => {
+    const lookup: Promise<BackupTarget | null> = (async () => {
         try {
             const password = await secureStorage.getItem('#Password');
             const passwordSalt = await storage.getItem('#PasswordSalt');
@@ -141,11 +158,11 @@ export async function backupTarget(): Promise<BackupTarget | null | undefined> {
         } catch (error) {
             console.warn('backup v2: backup target not learned', error);
             return record(mySession, 'failed');
-        } finally {
-            inFlight = null;
         }
     })();
-    await inFlight;
+    inFlight = lookup;
+    await lookup;
+    if (inFlight === lookup) inFlight = null;
     return globalData.backupTarget;
 }
 
@@ -162,5 +179,6 @@ export function forgetBackupTarget() {
     checkedAt = 0;
     holdUntil = 0;
     inFlight = null;
+    v2Seen = false;
     clearBackupKeys();
 }
