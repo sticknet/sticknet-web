@@ -67,3 +67,16 @@ export async function pbDecrypt(cipher: string, salt: string, password: string):
     }
     return null;
 }
+
+export async function createPasswordHash(password: string, passwordSalt: string) {
+    const response = await argon2.hash({
+        pass: password,
+        salt: toByteArray(passwordSalt),
+        type: argon2.ArgonType.Argon2id,
+        mem: 4 * 1024,
+        parallelism: 2,
+        time: 3,
+        hashLen: 32,
+    });
+    return fromByteArray(response.hash);
+}

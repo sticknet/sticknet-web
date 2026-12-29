@@ -72,6 +72,10 @@ export function uploadFiles(
                 continue;
             }
             const encryptedPreview = hasPreview ? await encryptFileVault(preview) : null;
+            if (!encrypted || (hasPreview && !encryptedPreview)) {
+                alert(`${assets[i].name} could not be encrypted. Log out and log in again, then try once more.`);
+                continue;
+            }
             totalSize += assets[i].size;
             let item: any = {
                 uriKey,
@@ -234,7 +238,15 @@ export function fetchVaultNotes(currentUrl: string, firstFetch: boolean, callbac
         const response = await axios.get(currentUrl, config);
         const notes = response.data.results;
         for (let i = 0; i < notes.length; i++) {
-            notes[i].text = await decryptTextVault(notes[i].cipher);
+            try {
+                notes[i].text = await decryptTextVault(notes[i].cipher);
+                notes[i].unreadable = notes[i].text === null;
+            } catch (error) {
+                // A note in backup format v2 that does not authenticate: shown as unreadable, never overwritten.
+                console.warn('fetchVaultNotes: a note does not authenticate', error);
+                notes[i].text = null;
+                notes[i].unreadable = true;
+            }
         }
         dispatch({type: vault.FETCH_VAULT_NOTES, payload: {notes, firstFetch}});
         dispatch({type: url.NEXT_VAULT_NOTES_URL, payload: response.data.next});
@@ -359,6 +371,10 @@ export function createVaultNote(text: string, callback: (note: any) => void) {
     return async function (dispatch: Dispatch) {
         const config = {headers: {Authorization: (await storage.getItem('#AuthToken')) as string}};
         const cipher = await encryptTextVault(text);
+        if (!cipher) {
+            alert('The note could not be encrypted. Log out and log in again, then try once more.');
+            return;
+        }
         const response = await axios.post(`${API}/api/create-vault-note/`, {cipher}, config);
         if (response.data.limitReached) {
             alert('Maximum notes count is 50 on basic plan');
@@ -380,6 +396,10 @@ export function updateVaultNote({note, text}: UpdateVaultNoteParams) {
     return async function (dispatch: Dispatch) {
         const config = {headers: {Authorization: (await storage.getItem('#AuthToken')) as string}};
         const cipher = await encryptTextVault(text);
+        if (!cipher) {
+            alert('The note could not be encrypted. Log out and log in again, then try once more.');
+            return;
+        }
         await axios.post(`${API}/api/update-vault-note/`, {id: note.id, cipher}, config);
         dispatch({
             type: vault.UPDATE_VAULT_NOTE,

@@ -47,6 +47,8 @@ export const cache = {
 export const download = {
     DOWNLOADING: 'download.DOWNLOADING',
     DOWNLOADED: 'download.DOWNLOADED',
+    /** The file was fetched but its secret did not decrypt: shown as unreadable, the cipher left as it is. */
+    FAILED: 'download.FAILED',
     HEIC_PROCESSING: 'download.HEIC_PROCESSING',
     HEIC_PROCESSING_DONE: 'download.HEIC_PROCESSING_DONE',
 };

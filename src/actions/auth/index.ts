@@ -6,6 +6,7 @@ import {globalData} from '../globalVariables';
 import axios from '../myaxios';
 import {API} from '../URL';
 import {createPasswordHash, getOSAndBrowser, secureStorage} from '../../utils';
+import {learnBackupTarget, forgetBackupTarget} from '../../utils/backupTarget';
 
 let ConnectionController: typeof import('@reown/appkit-core').ConnectionController;
 if (typeof process !== 'undefined' && !process.env.JEST_WORKER_ID) {
@@ -152,6 +153,15 @@ export function login(password: string, callback: () => void) {
                     storage.removeItem('#LimitedAccessToken');
                     globalData.token = `Token ${response.data.token}`;
                     storage.setItem('#AuthToken', `Token ${response.data.token}`);
+                    // The account's backup salt and set (backup format v2), and the kek derived from them in the
+                    // background so the first Vault item opens without waiting for Argon2id. Nothing here blocks
+                    // the login; a failure leaves the Vault on v1 until the next login.
+                    learnBackupTarget(
+                        body.passwordHash,
+                        `Token ${response.data.token}`,
+                        password,
+                        response.data.user?.id,
+                    ).catch((error) => console.warn('login: backup target not learned', error));
                     await dispatch({type: auth.USER_LOADED, payload: response.data.user});
                     storage.setItem('@loggedIn', '1');
                     await callback();
@@ -189,6 +199,7 @@ export function logout(callback: () => void) {
 }
 
 async function processLogout(dispatch: Dispatch, callback: () => void) {
+    forgetBackupTarget();
     await dispatch({type: auth.LOGOUT_SUCCESSFUL});
     if (callback) await callback();
     storage.removeItem('#AuthToken');

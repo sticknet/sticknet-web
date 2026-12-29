@@ -56,6 +56,9 @@ describe('auth.js actions functions', () => {
             groups: [{id: 'groupX'}],
         });
         expect(store.getState().progress.loading).toBe(false);
+        // The account's backup target is learned from the key rows right after the login (backup format v2): the
+        // mocked rows carry no v2 cipher, so the account is on v1 and the target is null, not unknown.
+        await waitFor(() => expect(globalData.backupTarget).toBeNull());
     });
 
     test('logout()', async () => {
@@ -65,6 +68,7 @@ describe('auth.js actions functions', () => {
         await waitFor(() => func(store.dispatch));
 
         const updatedState = store.getState();
+        expect(globalData.backupTarget).toBeUndefined();
         expect(updatedState.auth).toStrictEqual(authInitialState);
         expect(updatedState.app).toStrictEqual(appInitialState);
         expect(updatedState.appTemp).toStrictEqual(appTempInitialState);

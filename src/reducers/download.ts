@@ -1,9 +1,12 @@
 import {Action} from 'redux';
 import {download} from '../actions/actionTypes';
 
+/** Progress by uri key, 0 to 1 while fetching; `FAILED_DOWNLOAD` when the file's secret did not decrypt. */
 export interface IDownloadState {
     [key: string]: number;
 }
+
+export const FAILED_DOWNLOAD = -1;
 
 export interface IDownloadedAction extends Action {
     payload: {uriKey: string};
@@ -28,6 +31,10 @@ export default function (state: IDownloadState = initialState, action: TDownload
         case download.DOWNLOADING:
             const downloadingPayload = action.payload as IDownloadingAction['payload'];
             return {...state, [downloadingPayload.uriKey]: downloadingPayload.progress};
+
+        case download.FAILED:
+            const failedPayload = action.payload as IDownloadedAction['payload'];
+            return {...state, [failedPayload.uriKey]: FAILED_DOWNLOAD};
 
         default:
             return state;
